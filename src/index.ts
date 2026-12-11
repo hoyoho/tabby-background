@@ -17,7 +17,6 @@ import { BackgroundSettingsTabProvider } from "./settings-tab.provider";
     { provide: SettingsTabProvider, useClass: BackgroundSettingsTabProvider, multi: true },
     { provide: GlobalStyleProvider, useExisting: BackgroundService, multi: true },
   ],
-  entryComponents: [BackgroundSettingsTabComponent],
   declarations: [BackgroundSettingsTabComponent],
 })
 export default class BackgroundModule {

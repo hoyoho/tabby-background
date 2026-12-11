@@ -4,7 +4,7 @@ import { BackgroundService } from "./background.service";
 import { AdvancedBackground, BackgroundPluginConfig } from "./config.provider";
 import { ToastrService } from "ngx-toastr";
 import { ConfigService, HostAppService, Platform, PlatformService, TranslateService } from "tabby-core";
-import { ElectronHostWindow, ElectronService } from "tabby-electron";
+import { ElectronService } from "tabby-electron";
 import { debounce } from "utils-decorators";
 
 /** @hidden */
@@ -208,7 +208,6 @@ export class BackgroundSettingsTabComponent implements OnDestroy {
     public config: ConfigService,
     private background: BackgroundService,
     private electron: ElectronService,
-    private hostWindow: ElectronHostWindow,
     private toastr: ToastrService,
     private translate: TranslateService,
     private platform: PlatformService,
@@ -233,7 +232,7 @@ export class BackgroundSettingsTabComponent implements OnDestroy {
   async pickFile(background?: AdvancedBackground): Promise<void> {
     const isFolder = background?.isFolder;
 
-    const paths = this.electron.dialog.showOpenDialogSync(this.hostWindow.getWindow(), {
+    const result = await this.electron.dialog.showOpenDialog({
       filters: isFolder
         ? undefined
         : [
@@ -242,6 +241,7 @@ export class BackgroundSettingsTabComponent implements OnDestroy {
           ],
       properties: [isFolder ? "openDirectory" : "openFile", "showHiddenFiles"],
     });
+    const paths = result.canceled ? [] : result.filePaths;
     if (paths && paths[0]) {
       if (background) {
         background.backgroundPath = paths[0];

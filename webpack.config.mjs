@@ -10,6 +10,7 @@ export default () => ({
   context: __dirname,
   mode: "production",
   output: {
+    clean: true,
     path: path.resolve(__dirname, "dist"),
     filename: "index.js",
     pathinfo: true,

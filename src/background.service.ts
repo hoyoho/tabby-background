@@ -2,6 +2,7 @@ import { Injectable, Injector, OnDestroy } from "@angular/core";
 import { ConfigService, LogService, Logger, ThemesService, GlobalStyleProvider, TranslateService } from "tabby-core";
 import { AdvancedBackground, BackgroundPluginConfig, DefaultBackground } from "./config.provider";
 import { buildBackgroundCss, buildOthersCss, buildUiFontCss } from "./backgroundCss";
+import { decodeSlideId, encodeSlideId, shuffleInPlace } from "./backgroundSlideshow";
 import { translations } from "./translations";
 import * as uuid from "uuid";
 import { readdirSync } from "fs";
@@ -20,8 +21,9 @@ export class BackgroundService implements GlobalStyleProvider, OnDestroy {
   private fadeIn = true;
   private readonly fadeDurationMs = 500;
   private themes: ThemesService | null = null;
-  // Inferred from ConfigService.changed$.subscribe so we don't import a
+  // Inferred from ConfigService observables so we don't import a
   // second rxjs Subscription copy (tabby-core ships its own).
+  private readySub: ReturnType<ConfigService["ready$"]["subscribe"]> | null = null;
   private configChangedSub: ReturnType<ConfigService["changed$"]["subscribe"]> | null = null;
 
   constructor(
@@ -36,7 +38,7 @@ export class BackgroundService implements GlobalStyleProvider, OnDestroy {
     this.previewMode = false;
     this.slideShowList = [];
 
-    this.config.ready$.subscribe(() => {
+    this.readySub = this.config.ready$.subscribe(() => {
       this.logger.info("config ready");
       this.pluginConfig = this.config.store.backgroundPlugin;
       this.applyStyle();
@@ -62,8 +64,11 @@ export class BackgroundService implements GlobalStyleProvider, OnDestroy {
   }
 
   ngOnDestroy (): void {
+    this.readySub?.unsubscribe();
+    this.readySub = null;
     this.configChangedSub?.unsubscribe();
     this.configChangedSub = null;
+    this.leaveSlideShow();
   }
 
   // Lazily resolved: BackgroundService itself is a GlobalStyleProvider whose
@@ -169,15 +174,18 @@ export class BackgroundService implements GlobalStyleProvider, OnDestroy {
     this.apply();
   }
 
-  getBackgroundByID(id: string) {
-    const [advancedId, isFolder, fileName] = id.split("|");
-    const background = this.pluginConfig.backgrounds.find((value) => value.id === advancedId);
+  getBackgroundByID(id: string | null | undefined) {
+    const parsed = decodeSlideId(id);
+    if (!parsed) {
+      return null;
+    }
+    const background = this.pluginConfig.backgrounds.find((value) => value.id === parsed.id);
     if (!background) {
       return null;
     }
     const realBackground = Object.assign({}, background);
-    if (isFolder === "true") {
-      realBackground.backgroundPath += `/${fileName}`;
+    if (parsed.isFolder) {
+      realBackground.backgroundPath += `/${parsed.fileName}`;
     }
     return realBackground;
   }
@@ -187,7 +195,6 @@ export class BackgroundService implements GlobalStyleProvider, OnDestroy {
     const filteredList = this.pluginConfig.backgrounds.filter((value) => value.enabled);
     for (const item of filteredList) {
       const { id, isFolder = false } = item;
-      const fileName = "null";
       let files: string[] = [];
       if (item.isFolder) {
         try {
@@ -196,21 +203,20 @@ export class BackgroundService implements GlobalStyleProvider, OnDestroy {
           continue;
         }
         files = files.filter((file) => [".jpg", ".jpeg", ".png", ".gif", ".webp", ".svg", ".bmp", ".tif", ".tiff"].indexOf(path.extname(file).toLocaleLowerCase()) !== -1);
-        this.slideShowList.push(...files.map((value) => [id, isFolder, value].join("|")));
+        this.slideShowList.push(...files.map((value) => encodeSlideId(id, isFolder, value)));
       } else {
-        this.slideShowList.push([id, isFolder, fileName].join("|"));
+        this.slideShowList.push(encodeSlideId(id, isFolder));
       }
     }
-    if (this.pluginConfig.backgroundAdvancedChooseType === "sequence") {
-    } else if (this.pluginConfig.backgroundAdvancedChooseType === "reverse") {
+    if (this.pluginConfig.backgroundAdvancedChooseType === "reverse") {
       this.slideShowList.reverse();
     } else if (this.pluginConfig.backgroundAdvancedChooseType === "random") {
-      this.slideShowList.sort(() => Math.random() - 0.5);
+      shuffleInPlace(this.slideShowList);
     }
     this.slideShowCurrentIndex = this.slideShowList.findIndex((value) => value === this.pluginConfig.backgroundAdvancedCurrentId);
     if (this.slideShowCurrentIndex === -1) {
       this.slideShowCurrentIndex = 0;
-      this.pluginConfig.backgroundAdvancedCurrentId = this.slideShowList[this.slideShowCurrentIndex];
+      this.pluginConfig.backgroundAdvancedCurrentId = this.slideShowList[0] ?? "";
     }
   }
 
